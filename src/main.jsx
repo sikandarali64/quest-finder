@@ -16,10 +16,18 @@ import {
   LockKeyhole,
   Package,
   Menu,
+  X,
 } from "lucide-react";
 import "@fontsource-variable/dm-sans/index.css";
 import "./style.css";
 import photo from "./library.webp";
+
+// Optional local portrait. A missing file keeps the initials without a failed request.
+const portraits = import.meta.glob("./sikandar-ali.{webp,jpg,jpeg,png}", {
+  eager: true,
+  import: "default",
+});
+const portrait = portraits["./sikandar-ali.webp"] ?? Object.values(portraits)[0];
 
 const go = (p) => (location.hash = p);
 const logo = (
@@ -45,74 +53,78 @@ const steps = [
     "Confirm ownership with a unique detail before arranging a safe return.",
   ],
 ];
-const icons = [Wallet, Backpack, Calculator, Headphones, Book, KeyRound];
-const seed = [
-  "Brown wallet",
-  "Black backpack",
-  "Scientific calculator",
-  "Wireless headphones",
-  "DBMS notebook",
-  "Key ring",
-].map((name, i) => ({
-  id: i,
-  name,
-  place: [
-    "Central Library",
-    "CSE Department",
-    "Main Cafeteria",
-    "Auditorium",
-    "Central Library",
-    "Main Gate",
-  ][i],
-  category: [
-    "Accessories",
-    "Bags",
-    "Electronics",
-    "Electronics",
-    "Books",
-    "Accessories",
-  ][i],
-  type: i % 2 ? "Lost" : "Found",
-  date: "2026-12-" + (16 - i),
-  details: [
-    "A leather wallet near the reading area.",
-    "Last seen near the first floor labs.",
-    "Left on a table by the window.",
-    "Over-ear headphones in a grey case.",
-    "Blue spiral notebook with handwritten notes.",
-    "Two keys on a metal ring.",
-  ][i],
-}));
-const categories = [
-  "Accessories",
-  "Bags",
-  "Electronics",
-  "Books",
-  "Documents",
-  "Other",
-];
-function Header({ user, exit }) {
+function Header({ user, exit, count, page }) {
   const [open, toggle] = state(false);
+  const menu = React.useRef(null);
+  const trigger = React.useRef(null);
+  const active = { chat: "messages", edit: "mine", item: "browse" }[page] || page;
+  const link = (to, label) => (
+    <a href={"#" + to} aria-current={active === to ? "page" : undefined}>
+      {label}
+    </a>
+  );
+  React.useEffect(() => {
+    if (!open) return;
+    const closeOutside = (e) => {
+      if (!menu.current?.contains(e.target) && !trigger.current?.contains(e.target))
+        toggle(false);
+    };
+    const close = () => toggle(false);
+    const desktop = window.matchMedia("(min-width: 1151px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) close();
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    window.addEventListener("hashchange", close);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    menu.current.querySelector("a")?.focus({ preventScroll: true });
+    return () => {
+      desktop.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("hashchange", close);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, [open]);
+  if (user === undefined) return <header>{logo}</header>;
   return (
-    <header>
+    <header onKeyDown={(e) => {
+      if (open && e.key === "Escape") {
+        toggle(false);
+        trigger.current.focus();
+      }
+    }}>
       {logo}
-      <nav className={open ? "open" : ""} onClick={() => toggle(false)}>
+      <nav
+        id="main-nav"
+        aria-label="Main"
+        ref={menu}
+        className={open ? "open" : ""}
+        onClick={(e) => {
+          if (e.target.closest("a")) toggle(false);
+        }}
+      >
         {user ? (
           <>
-            <a href="#dashboard">Dashboard</a>
-            <a href="#browse">Browse items</a>
-            <a href="#mine">My reports</a>
+            {link("dashboard", "Dashboard")}
+            {link("browse", "Browse items")}
+            {link("mine", "My reports")}
+            {link("messages", "Messages")}
+            {link("alerts", <>Alerts {count > 0 && <b>{count}</b>}</>)}
+            {link("offices", "Offices")}
+            {link("profile", "Profile")}
+            {!!user.admin && link("admin", "Admin")}
           </>
         ) : (
           <>
-            <a href="#home">Home</a>
-            <a href="#browse">Browse items</a>
-            <a href="#how">How it works</a>
-            <a href="#privacy">Privacy & safety</a>
+            {link("home", "Home")}
+            {link("browse", "Browse items")}
+            {link("how", "How it works")}
+            {link("privacy", "Privacy & safety")}
           </>
         )}
       </nav>
-      <div className="flex gap-2 items-center">
+      <div className="header-actions">
         {user ? (
           <button className="alt" onClick={exit}>
             Sign out
@@ -128,22 +140,24 @@ function Header({ user, exit }) {
           </>
         )}
         <button
+          ref={trigger}
           aria-label="Menu"
+          aria-controls="main-nav"
           aria-expanded={open}
           className="mobile"
           onClick={() => toggle(!open)}
         >
-          <Menu />
+          {open ? <X /> : <Menu />}
         </button>
       </div>
     </header>
   );
 }
-function Home() {
+function Home({ user }) {
   return (
     <>
       <section className="hero">
-        <img src={photo} alt="QUEST Central Library" />
+        <img src={photo} alt="QUEST Central Library" fetchPriority="high" />
         <div>
           <h1>
             Lost something
@@ -155,10 +169,12 @@ function Home() {
             belongings back to their rightful owners.
           </p>
           <Actions />
-          <small>
-            <LockKeyhole size={14} /> Sign in with your QUEST email to get
-            started.
-          </small>
+          {user === null && (
+            <small>
+              <LockKeyhole size={14} /> Sign in with your QUEST email to get
+              started.
+            </small>
+          )}
         </div>
         <em>
           <MapPin size={14} />
@@ -190,8 +206,25 @@ function Home() {
             staffed campus desk for returns.
           </p>
         </div>
-        <a className="btn" href="#signup">
-          Join QUEST Finder <ArrowRight />
+        {user !== undefined && (
+          <a className="btn" href={user ? "#dashboard" : "#signup"}>
+            {user ? "Go to Dashboard" : "Join QUEST Finder"} <ArrowRight />
+          </a>
+        )}
+      </section>
+      <section className="developer">
+        {portrait ? (
+          <img className="developer-avatar" src={portrait} alt="Sikandar Ali" />
+        ) : (
+          <span className="developer-avatar" aria-hidden="true">SA</span>
+        )}
+        <div>
+          <small>Meet the developer</small>
+          <h3>Sikandar Ali</h3>
+          <p>Computer Systems Engineering <span>QUEST Nawabshah</span></p>
+        </div>
+        <a className="btn alt" href="https://github.com/sikandarali64">
+          GitHub <ArrowRight />
         </a>
       </section>
     </>
@@ -199,7 +232,7 @@ function Home() {
 }
 function Actions() {
   return (
-    <div className="flex gap-3 flex-wrap my-5">
+    <div className="report-actions">
       <a className="btn" href="#Lost">
         <Search />I lost an item
       </a>
@@ -209,15 +242,34 @@ function Actions() {
     </div>
   );
 }
-function Auth({ signup, enter }) {
+import { io } from "socket.io-client";
+import { Field, api, back, row } from "./common";
+import { Report, Detail, Office } from "./reports";
+import { Messages } from "./community";
+import { Admin } from "./admin";
+
+// Clean email formatting before native validation. Visible mistakes must still fail.
+const otpFormatting = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
+function cleanOtp({ currentTarget: input }) {
+  const raw = input.value;
+  const clean = raw.replace(otpFormatting, "");
+  if (clean === raw) return;
+  const caret = raw.slice(0, input.selectionStart).replace(otpFormatting, "").length;
+  input.value = clean;
+  input.setSelectionRange(caret, caret);
+}
+
+function Auth({ mode, session, logo, run, refresh }) {
+  const [role, set] = state("Student");
+  const signup = mode === "signup",
+    code = mode !== "login";
   return (
     <main className="auth">
       <aside>
         {logo}
         <h1>
           Bring lost things
-          <br />
-          back home.
+          <br /> back home.
         </h1>
         <p>A shared lost and found for QUEST students, faculty and staff.</p>
         <article>
@@ -226,8 +278,8 @@ function Auth({ signup, enter }) {
             University-only access
           </h3>
           <p>
-            Use your official @quest.edu.pk address. Keep one identifying detail
-            private for ownership checks.
+            Keep identifying details private. Use your verified QUEST email to
+            see reports.
           </p>
         </article>
       </aside>
@@ -236,336 +288,474 @@ function Auth({ signup, enter }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            let f = e.target.elements;
-            if (signup && f.pass.value !== f.confirmation.value)
-              return alert("Passwords must match.");
-            enter(f.fullname?.value.trim() || f.email.value.split("@")[0]);
+            const f = Object.fromEntries(new FormData(e.currentTarget));
+            run(async () => {
+              await api("auth/" + mode, f);
+              if (mode === "reset") {
+                go("login");
+                return "Password changed. Please sign in.";
+              }
+              await refresh();
+              if (["signup", "login"].includes(location.hash.slice(1)))
+                go("dashboard");
+            });
           }}
         >
-          <h2>{signup ? "Create your account" : "Welcome back"}</h2>
-          <p>Frontend demo only. Use sample details and a test password.</p>
+          <h2>
+            {signup
+              ? "Create your account"
+              : code
+                ? "Reset password"
+                : "Welcome back"}
+          </h2>
           {signup && (
-            <label>
-              Full name
-              <input required name="fullname" placeholder="Your name" />
-            </label>
-          )}
-          <label>
-            University email
-            <input
-              type="email"
-              name="email"
-              required
-              pattern="[^@ ]+@quest[.]edu[.]pk"
-              title="Use an @quest.edu.pk email"
-              placeholder="demo@quest.edu.pk"
-            />
-          </label>
-          {signup && (
-            <label>
-              Role
-              <select>
-                <option>Student</option>
-                <option>Faculty</option>
-                <option>Staff</option>
-              </select>
-            </label>
-          )}
-          <label>
-            Password
-            <input
-              required
-              name="pass"
-              autoComplete="new-password"
-              type="password"
-              minLength="8"
-              placeholder="At least 8 characters"
-            />
-          </label>
-          {signup && (
-            <label>
-              Confirm password
-              <input
-                required
-                name="confirmation"
-                type="password"
-                autoComplete="new-password"
+            <>
+              <Field name="full_name" label="Full name" maxLength={80} />
+              <Field
+                name="role"
+                label="Role"
+                list={["Student", "Faculty", "Staff"]}
+                value="Student"
+                onChange={(e) => set(e.target.value)}
               />
-            </label>
+              <Field
+                name="department_id"
+                label="Department"
+                list={session.departments}
+              />
+              {role === "Student" && (
+                <Field name="roll_no" label="Roll number" />
+              )}
+              <Field name="phone" label="Phone (private)" type="tel" />
+            </>
           )}
-          <button>{signup ? "Create demo account" : "Sign in"}</button>
-          <button
-            type="button"
-            className="alt"
-            onClick={() => enter("Sikandar")}
-          >
-            Try demo <ArrowRight />
+          <Field
+            name="email"
+            type="email"
+            label="University email"
+            placeholder="you@quest.edu.pk"
+            pattern="[^@ ]+@quest[.]edu[.]pk"
+            onInput={({ currentTarget }) => {
+              const normalized = currentTarget.value.trim().toLowerCase();
+              if (normalized !== currentTarget.value) currentTarget.value = normalized;
+            }}
+            autoComplete="email"
+          />
+          {code && (
+            <>
+              <button
+                type="button"
+                className="alt"
+                onClick={(e) => {
+                  const input = e.target.form.elements.email;
+                  if (input.reportValidity())
+                    run(async () => {
+                      await api("auth/code", {
+                        email: input.value,
+                        purpose: mode,
+                      });
+                      return "If eligible, your code was sent. Valid for 10 minutes.";
+                    });
+                }}
+              >
+                Send verification code
+              </button>
+              {session.local && (
+                <small>
+                  Local testing · Find the code in the server terminal.
+                </small>
+              )}
+              <Field
+                label="Six-digit code"
+                name="code"
+                pattern="[0-9]{6}"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                onInput={cleanOtp}
+                onBlur={cleanOtp}
+              />
+            </>
+          )}
+          <Field
+            name="password"
+            label={code ? "New password" : "Password"}
+            type="password"
+            minLength={10}
+            maxLength={128}
+            placeholder="At least 10 characters"
+            autoComplete={code ? "new-password" : "current-password"}
+          />
+          {code ? (
+            <Field
+              name="confirmation"
+              label="Confirm password"
+              type="password"
+              autoComplete="new-password"
+            />
+          ) : (
+            <a href="#reset">Forgot password?</a>
+          )}
+          <button>
+            {signup ? "Create account" : code ? "Save password" : "Sign in"}
           </button>
-          <p>
-            {signup ? "Already registered? " : "New to QUEST Finder? "}
-            <a href={signup ? "#login" : "#signup"}>
-              {signup ? "Sign in" : "Create account"}
-            </a>
-          </p>
+          <a href={code ? "#login" : "#signup"}>
+            {code ? "Back to sign in" : "Create account"}
+          </a>
         </form>
       </section>
     </main>
   );
 }
-function Report({ type, save }) {
-  return (
-    <form
-      className="panel"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save({
-          ...Object.fromEntries(new FormData(e.target)),
-          type,
-          id: Date.now(),
-          mine: true,
-        });
-      }}
-    >
-      <a href="#dashboard">← Dashboard</a>
-      <h2>Report a {type.toLowerCase()} item</h2>
-      <label>
-        Item name
-        <input
-          name="name"
-          required
-          maxLength="60"
-          placeholder="e.g. Blue water bottle"
-        />
-      </label>
-      <label>
-        Category
-        <select name="category">
-          {categories.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Campus location
-        <input name="place" required placeholder="Building or landmark" />
-      </label>
-      <label>
-        Date {type.toLowerCase()}
-        <input
-          type="date"
-          name="date"
-          required
-          max={new Date().toLocaleDateString("sv-SE")}
-        />
-      </label>
-      <label>
-        Description
-        <textarea
-          required
-          name="details"
-          placeholder="Leave out private details and contact information."
-        />
-      </label>
-      <button>Save report</button>
-    </form>
-  );
-}
-function Board({ items, page, user }) {
-  const [q, query] = state(""),
-    [type, set] = state("All"),
-    [cat, filter] = state("");
-  const list = items.filter(
+function Board({ d, page, user }) {
+  const [query, setQ] = state(""),
+    [type, setT] = state("All"),
+    [cat, setC] = state(""),
+    [date, setD] = state("");
+  const mine = page === "mine",
+    dash = page === "dashboard";
+  const items = d.items.filter(
     (x) =>
-      (page !== "mine" || x.mine || x.claim) &&
-      (type === "All" || x.type === type) &&
-      (!cat || cat === x.category) &&
-      (x.name + " " + x.place).toLowerCase().includes(q.toLowerCase()),
+      (mine ? x.mine || x.claim : x.status === "Active" && !x.hidden) &&
+      (type === "All" || x.kind === type) &&
+      (!cat || x.category_id == cat) &&
+      (!date || x.event_date === date) &&
+      [
+        x.title,
+        x.description,
+        x.color,
+        row(d.locations, x.location_id)?.name,
+        row(d.categories, x.category_id)?.name,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase().trim()),
   );
-  return (
-    <>
-      <div className="band">
-        <h2>
-          {page === "dashboard"
-            ? "Welcome back, " + user
-            : page === "mine"
-              ? "My reports & claims"
-              : "Browse items"}
-        </h2>
-        <Actions />
-      </div>
-      <div className="filters">
-        <input
-          aria-label="Search"
-          placeholder="Search items or campus locations"
-          value={q}
-          onChange={(e) => query(e.target.value)}
-        />
-        <select aria-label="Category" onChange={(e) => filter(e.target.value)}>
-          <option value="">All categories</option>
-          {categories.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-        <div className="status-filters" role="group" aria-label="Item status">
-          {["All", "Lost", "Found"].map((t) => (
-            <button
-              key={t}
-              className={t === type ? "" : "alt"}
-              aria-pressed={t === type}
-              onClick={() => set(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      </div>
+  function cards(arr) {
+    return arr.length ? (
       <div className="cards">
-        {list.map((x) => {
-          let Icon = icons[x.id] || Package;
+        {arr.map((x) => {
+          const Icon =
+            { Bag: Backpack, Wallet, Book, Keys: KeyRound }[
+              row(d.categories, x.category_id)?.name
+            ] || Package;
           return (
             <a key={x.id} href={"#item/" + x.id}>
               <article>
+                {x.photos?.length > 0 && (
+                  <img
+                    className="cover"
+                    loading="lazy"
+                    src={"/api/image/" + x.photos[0]}
+                    alt=""
+                  />
+                )}
                 <div className="flex justify-between items-center">
                   <i>
                     <Icon />
                   </i>
-                  <b className={x.type === "Lost" ? "lost" : ""}>
-                    {x.closed
-                      ? "Returned"
-                      : x.claim
-                        ? "Pending review"
-                        : x.type}
+                  <b className={x.kind === "Lost" ? "lost" : ""}>
+                    {x.hidden
+                      ? "Hidden"
+                      : x.status === "Active"
+                        ? x.kind
+                        : x.status}
                   </b>
                 </div>
-                <h3 className="mt-4">{x.name}</h3>
+                <h3 className="mt-4">{x.title}</h3>
                 <p>
-                  {x.place} · {x.date}
+                  {row(d.locations, x.location_id)?.name} · {x.event_date}
                 </p>
                 <small>
-                  View details <ArrowRight />
+                  {x.mine
+                    ? "My report"
+                    : x.claim ||
+                      (x.kind === "Lost"
+                        ? "View details"
+                        : x.submitted_at
+                          ? "View pickup details"
+                          : "Awaiting drop-off")}{" "}
+                  <ArrowRight />
                 </small>
               </article>
             </a>
           );
         })}
       </div>
-      {!list.length && (
-        <p>No matching reports. Try another search or add an item.</p>
+    ) : (
+      <p>No matching reports.</p>
+    );
+  }
+  return (
+    <>
+      <div className="band board-header">
+        <h2>
+          {dash
+            ? "Welcome back, " + user.full_name
+            : mine
+              ? "My reports & claims"
+              : "Browse items"}
+        </h2>
+        <Actions />
+      </div>
+      {dash && d.matches.length > 0 && (
+        <section className="guide mt-4">
+          <h3>Possible matches</h3>
+          <p>Suggestions only. Verify ownership in person.</p>
+          {d.matches.map((m) => (
+            <a
+              className="line"
+              key={m.lost_id + "-" + m.found_id}
+              href={"#item/" + m.found_id}
+            >
+              {row(d.items, m.lost_id)?.title} →{" "}
+              {row(d.items, m.found_id)?.title} · {m.score}/100
+            </a>
+          ))}
+        </section>
+      )}
+      <div className="filters">
+        <input
+          aria-label="Search"
+          placeholder="Search items or campus locations"
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <select aria-label="Category" onChange={(e) => setC(e.target.value)}>
+          <option value="">All categories</option>
+          {d.categories.map((c) => (
+            <option value={c.id} key={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <input
+          type="date"
+          aria-label="Event date"
+          onChange={(e) => setD(e.target.value)}
+        />
+        <div className="status-filters">
+          {["All", "Lost", "Found"].map((t) => (
+            <button
+              key={t}
+              className={type === t ? "" : "alt"}
+              aria-pressed={type === t}
+              onClick={() => setT(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      </div>
+      {dash
+        ? ["Lost", "Found"]
+            .filter((t) => type === "All" || type === t)
+            .map((t) => (
+              <section key={t} className="mb-8">
+                <h3>Recently {t.toLowerCase()}</h3>
+                {cards(items.filter((x) => x.kind === t).slice(0, 6))}
+              </section>
+            ))
+        : cards(items)}
+      {dash && (
+        <a className="btn alt" href="#browse">
+          Browse all items <ArrowRight />
+        </a>
       )}
     </>
   );
 }
 function App() {
   const [page, route] = state(location.hash.slice(1) || "home"),
-    [user, login] = state(""),
-    [items, update] = state(seed);
+    [session, sessionSet] = state(null),
+    [d, feed] = state(null),
+    [notice, tell] = state(""),
+    [busy, setBusy] = state(false);
+  const [name, n] = page.split("/"),
+    home = ["home", "how", "privacy"].includes(name);
+  const user = session?.user;
+  // Wait for the session check before showing any guest-only links.
+  const homeUser = session ? session.user : notice ? null : undefined;
+  const refresh = async () => {
+    const s = await api("session");
+    sessionSet(s);
+    feed(s.user ? await api("feed") : null);
+  };
+  const reload = () => api("feed").then(feed);
+  const run = async (fn) => {
+    if (busy) return;
+    setBusy(true);
+    tell("");
+    try {
+      tell((await fn()) || "");
+    } catch (e) {
+      tell(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async (path, data, target) => {
+    const out = await api(path, data);
+    await reload();
+    if (target) go(typeof target === "function" ? target(out) : target);
+  };
   React.useEffect(() => {
+    const expire = () => {
+      feed(null);
+      sessionSet((previous) => ({ ...previous, user: null }));
+      go("home");
+    };
+    window.addEventListener("quest-expired", expire);
     window.onhashchange = () => route(location.hash.slice(1) || "home");
+    refresh().catch(() =>
+      tell("Cannot reach server. Check MySQL and restart the app."),
+    );
   }, []);
   React.useEffect(() => {
     window.scrollTo(0, 0);
-    document.getElementById(page)?.scrollIntoView();
+    document.getElementById(name)?.scrollIntoView();
   }, [page]);
-  const home = ["home", "how", "privacy"].includes(page);
-  if (!home && (!user || ["login", "signup"].includes(page)))
-    return (
-      <Auth
-        key={page}
-        signup={page === "signup"}
-        enter={(name) => {
-          login(name);
-          go(["login", "signup"].includes(page) ? "dashboard" : page);
-        }}
-      />
-    );
-  const x = items.find((v) => page === "item/" + v.id);
-  function change(data) {
-    update(items.map((v) => (v === x ? { ...v, ...data } : v)));
+  React.useEffect(() => {
+    if (!user) return;
+    const socket = io();
+    const sync = () => reload().catch(() => {});
+    socket.on("refresh", sync);
+    const timer = setInterval(sync, 30000);
+    return () => {
+      socket.disconnect();
+      clearInterval(timer);
+    };
+  }, [user?.id]);
+  const props = {
+    user,
+    d: d ? { ...d, departments: session.departments } : null,
+    run,
+    send,
+    tell,
+    n: +n,
+    x: row(d?.items || [], n),
+    page: name,
+  };
+  function screen() {
+    if (!user || !d) return <p>Loading…</p>;
+    switch (name) {
+      case "Lost":
+      case "Found":
+      case "edit":
+        return <Report {...props} />;
+      case "item":
+        return <Detail {...props} />;
+      case "messages":
+      case "chat":
+        return <Messages {...props} />;
+      case "admin":
+        return user.admin ? <Admin {...props} /> : back;
+      case "offices":
+        return (
+          <>
+            <h2>Collection offices</h2>
+            <p>
+              Confirm with staff before visiting. Sample entries are unverified.
+            </p>
+            <div className="cards">
+              {d.offices
+                .filter((o) => o.active)
+                .map((o) => (
+                  <Office key={o.id} office={o} />
+                ))}
+            </div>
+          </>
+        );
+      case "alerts":
+        return (
+          <section className="panel">
+            <h2>Notifications</h2>
+            {!d.alerts.length && <p>No updates yet.</p>}
+            {d.alerts.map((a) => (
+              <a key={a.id} className="line" href={"#" + a.target}>
+                {!a.seen && "● "}
+                {a.body}
+                <small>{a.created}</small>
+              </a>
+            ))}
+            <button onClick={() => run(() => send("read", {}))}>
+              Mark all read
+            </button>
+          </section>
+        );
+      case "profile":
+        return (
+          <form
+            className="panel"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const b = Object.fromEntries(new FormData(e.target));
+              run(async () => {
+                await api("profile", b);
+                await refresh();
+                return "Profile saved.";
+              });
+            }}
+          >
+            <h2>My profile</h2>
+            <p>
+              {user.email} · {user.role} {user.roll_no}
+            </p>
+            <Field name="full_name" label="Name" value={user.full_name} />
+            <Field name="phone" label="Phone (private)" value={user.phone} />
+            <Field
+              name="department_id"
+              label="Department"
+              list={session.departments}
+              value={user.department_id}
+            />
+            <button>Save changes</button>
+          </form>
+        );
+      default:
+        return <Board {...props} />;
+    }
   }
   return (
-    <main className="wrap">
-      <Header
-        user={user}
-        exit={() => {
-          update(seed);
-          login("");
-          go("home");
-        }}
-      />
-      {home ? (
-        <Home />
-      ) : (
-        <>
-          <p className="mb-4">
-            Demo session · Sample data only. Refreshing or signing out clears
-            changes.
-          </p>
-          {["Lost", "Found"].includes(page) ? (
-            <Report
-              key={page}
-              type={page}
-              save={(item) => {
-                update([item, ...items]);
-                go("mine");
-              }}
-            />
-          ) : x ? (
-            <section className="panel">
-              <a href="#dashboard">← Dashboard</a>
-              <h2>{x.name}</h2>
-              <p>
-                {x.type} · {x.place} · {x.date}
-              </p>
-              <p>{x.details}</p>
-              {x.closed ? (
-                <h3>Returned to owner</h3>
-              ) : x.mine ? (
-                <button onClick={() => change({ closed: true })}>
-                  Mark as returned
-                </button>
-              ) : x.claim ? (
-                <>
-                  <h3>Pending review</h3>
-                  <button
-                    className="alt"
-                    onClick={() => change({ claim: false })}
-                  >
-                    Withdraw request
-                  </button>
-                </>
-              ) : (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    change({ claim: true });
-                  }}
-                >
-                  <label>
-                    {x.type === "Found"
-                      ? "Describe a detail only the owner would know"
-                      : "Where did you see this item?"}
-                    <textarea
-                      required
-                      minLength="5"
-                      placeholder="Sample details only"
-                    />
-                  </label>
-                  <button>
-                    {x.type === "Found" ? "Submit claim" : "Report a sighting"}
-                  </button>
-                </form>
-              )}
-            </section>
-          ) : (
-            <Board key={page} {...{ items, page, user }} />
-          )}
-        </>
+    <>
+      {(notice || busy) && (
+        <button className="notice" role="status" onClick={() => tell("")}>
+          {busy ? "Please wait…" : notice + " ×"}
+        </button>
       )}
-      <footer>
-        QUEST Finder · Campus Lost &amp; Found
-        <span>Student project · QUEST Nawabshah</span>
-      </footer>
-    </main>
+      {!home && !user ? (
+        session ? (
+          <Auth
+            key={page}
+            mode={["signup", "reset"].includes(name) ? name : "login"}
+            {...{ session, logo, run, refresh }}
+          />
+        ) : (
+          <p>Loading…</p>
+        )
+      ) : (
+        <main className="wrap">
+          <Header
+            page={name}
+            user={homeUser}
+            count={d?.alerts.filter((a) => !a.seen).length}
+            exit={() =>
+              run(async () => {
+                await api("logout", {});
+                window.dispatchEvent(new Event("quest-expired"));
+              })
+            }
+          />
+          {home ? (
+            <Home user={homeUser} />
+          ) : (
+            <React.Fragment key={page}>{screen()}</React.Fragment>
+          )}
+          <footer>
+            QUEST Finder · Campus Lost &amp; Found
+            <span>Sikandar Ali · QUEST Nawabshah</span>
+          </footer>
+        </main>
+      )}
+    </>
   );
 }
 createRoot(document.getElementById("root")).render(<App />);

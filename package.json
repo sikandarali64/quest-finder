@@ -4,17 +4,39 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node -e \"require('fs').copyFileSync('dist/index.html','index.html')\""
+    "build": "vite build",
+    "start": "node backend/server.js",
+    "setup": "node backend/setup.js",
+    "test": "node --test --test-concurrency=1 tests/admin.test.js tests/api.test.js tests/regression.test.js tests/proxy.test.js",
+    "local": "node backend/local.js",
+    "browser": "node tests/browser.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
+    "argon2": "^0.45.3",
+    "cloudinary": "^2.12.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "lucide-react": "^1.93.0",
+    "multer": "^2.5.0",
+    "mysql2": "^3.27.0",
+    "nodemailer": "^10.6.8",
     "playwright-core": "^1.66.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "tailwindcss": "^4.3.5",
-    "vite": "^7.3.8",
-    "vite-plugin-singlefile": "^2.3.4"
+    "vite": "^7.3.8"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
   }
 }

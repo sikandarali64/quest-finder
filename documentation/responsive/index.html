@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QUEST Finder · Homepage comparison</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0 auto; max-width: 1800px; padding: clamp(12px, 3vw, 48px); color: #192621; background: #f5f5f0; font: 15px/1.5 system-ui, sans-serif }
+    h1 { margin: 0; font-size: clamp(22px, 3vw, 36px); letter-spacing: -.04em }
+    p { margin: 6px 0 18px; color: #41594c }
+    h2 { font-size: 19px; margin-bottom: 8px }
+    a { color: #335b49 }
+    .toggle { position: absolute; opacity: 0 }
+    label { display: inline-block; padding: 9px 18px; border: 1px solid #b7c7bb; border-radius: 10px; color: #335b49; background: white; cursor: pointer; font-weight: 600 }
+    .toggle:checked + label { background: #335b49; color: white }
+    .toggle:focus-visible + label { outline: 3px solid #668479; outline-offset: 2px }
+    #guest:checked ~ .member, #member:checked ~ .guest { display: none }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(8px,2vw,24px) }
+    .mobile { max-width: 804px }
+    .pair a { display: block; text-decoration: none; font-weight: 600 }
+    img { display:block; width:100%; margin-top:6px; border-radius:10px; border:1px solid #dfe5df }
+    section { margin-top: 25px }
+  </style>
+</head>
+<body>
+  <h1>QUEST Finder · Homepage comparison</h1>
+  <p>Full-page screenshots from Microsoft Edge on localhost. The signed-in example uses a simulated administrator session and sample alerts. Select any image to see it at full size.</p>
+  <input class="toggle" type="radio" name="state" id="guest" checked>
+  <label for="guest">Signed out</label>
+  <input class="toggle" type="radio" name="state" id="member">
+  <label for="member">Signed in</label>
+  <div class="guest">
+    <section class="mobile">
+      <h2>Phone · 390px</h2>
+      <div class="pair">
+        <a href="before-390.png">Before<img src="before-390.png" alt="390px homepage before changes"></a>
+        <a href="after-390.png">After<img src="after-390.png" alt="390px homepage after changes"></a>
+      </div>
+    </section>
+    <section class="desktop">
+      <h2>Desktop · 1440px</h2>
+      <div class="pair">
+        <a href="before-1440.png">Before<img src="before-1440.png" alt="1440px homepage before changes"></a>
+        <a href="after-1440.png">After<img src="after-1440.png" alt="1440px homepage after changes"></a>
+      </div>
+    </section>
+  </div>
+  <div class="member">
+    <section class="mobile">
+      <h2>Phone · 390px</h2>
+      <div class="pair">
+        <a href="before-member-390.png">Before<img src="before-member-390.png" alt="390px homepage before changes"></a>
+        <a href="after-member-390.png">After<img src="after-member-390.png" alt="390px homepage after changes"></a>
+      </div>
+    </section>
+    <section class="desktop">
+      <h2>Desktop · 1440px</h2>
+      <div class="pair">
+        <a href="before-member-1440.png">Before<img src="before-member-1440.png" alt="1440px homepage before changes"></a>
+        <a href="after-member-1440.png">After<img src="after-member-1440.png" alt="1440px homepage after changes"></a>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
