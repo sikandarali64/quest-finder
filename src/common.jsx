@@ -18,9 +18,37 @@ export async function api(path, body) {
   if (res.status === 401 && path !== "auth/login" && path !== "session") {
     window.dispatchEvent(new Event("quest-expired"));
   }
-  const data = await res.json();
+  if (res.status === 413) throw Error("The photo upload is too large. Please try again.");
+  const data = await res.json().catch(() => {
+    throw Error("The server could not complete this request. Please try again.");
+  });
   if (!res.ok) throw Error(data.error || "Please try again.");
   return data;
+}
+// Keep small reports on the normal multipart path. Send larger selections
+// as bounded requests, then submit just the form fields and one-use IDs.
+export async function prepareUpload(form) {
+  const partSize = 3 * 1024 * 1024;
+  const files = [...form].filter(([, value]) => value instanceof File && value.size);
+  if (files.reduce((n, [, file]) => n + file.size, 0) <= partSize) return form;
+  const fields = Object.fromEntries([...form].filter(([, value]) => typeof value === "string"));
+  fields.uploads = [];
+  for (const [scope, file] of files) {
+    if (file.size > 5 * 1024 * 1024) throw Error("Choose photos up to 5 MB each.");
+    const start = new FormData();
+    start.append("scope", scope);
+    start.append("size", String(file.size));
+    start.append("part", file.slice(0, partSize, file.type), "photo");
+    const { id } = await api("upload", start);
+    if (file.size > partSize) {
+      const end = new FormData();
+      end.append("id", id);
+      end.append("part", file.slice(partSize, file.size, file.type), "photo");
+      await api("upload", end);
+    }
+    fields.uploads.push(id);
+  }
+  return fields;
 }
 export const row = (rows, n) => rows.find((a) => a.id === Number(n));
 export function Field({

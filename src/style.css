@@ -191,6 +191,16 @@ footer {
   color: #52635b;
   gap: 6px;
 }
+.policy-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: center;
+}
+.policy-links a:hover,
+.policy-links a:focus-visible {
+  text-decoration: underline;
+}
 em {
   position: absolute;
   bottom: 17px;

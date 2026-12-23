@@ -1,9 +1,9 @@
 import express, { Router } from "express";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
-import { rateLimit } from "express-rate-limit";
+import { throttle } from "./limits.js";
 import helmet from "helmet";
-import { sql, env, prod, check, id, str, departmentId } from "./db.js";
+import { sql, env, prod, vercel, serverless, check, id, str, departmentId } from "./db.js";
 import { configureProxy } from "./proxy.js";
 import { admin } from "./admin.js";
 import { auth, identity, phone, token } from "./auth.js";
@@ -16,41 +16,46 @@ if (prod) configureProxy(app, env);
 const originOK = (o) =>
   o === env.APP_URL ||
   (!prod && /^http:\/\/(localhost|127\.0\.0\.1):(3000|5173)$/.test(o));
-const io = new Server(server, {
-  allowRequest: (req, done) =>
-    done(null, !req.headers.origin || originOK(req.headers.origin)),
-});
-io.use(async (s, next) => {
-  try {
-    const u = await identity(s.request.headers.cookie);
-    if (!u) return next(Error("Login required"));
-    s.data.uid = u.id;
-    s.data.session = token(s.request.headers.cookie);
-    next();
-  } catch {
-    next(Error("Cannot connect"));
-  }
-});
-app.locals.disconnectSession = (key) => io.in("session:" + key).disconnectSockets(true);
-app.locals.disconnectUser = (uid) => io.in("u" + uid).disconnectSockets(true);
-io.on("connection", async (s) => {
-  const { uid, session } = s.data;
-  s.join(["session:" + session, "u" + uid]);
-  try {
-    // Cover a logout during the handshake and expire idle connections on DB time.
-    const [row] = await sql(
-      "SELECT TIMESTAMPDIFF(SECOND,NOW(),expires) ttl FROM sessions WHERE token=? AND user_id=?",
-      [session, uid],
-    );
-    if (!s.connected) return;
-    if (!row || row.ttl <= 0) return s.disconnect(true);
-    const timer = setTimeout(() => s.disconnect(true), row.ttl * 1000);
-    s.once("disconnect", () => clearTimeout(timer));
-  } catch {
-    s.disconnect(true);
-  }
-});
-setSignal((uid) => io.to("u" + uid).emit("refresh"));
+// In polling mode every refresh goes through TiDB-backed session middleware.
+app.locals.disconnectSession = app.locals.disconnectUser = () => {};
+if (!serverless) attachSockets();
+function attachSockets() {
+  const io = new Server(server, {
+    allowRequest: (req, done) =>
+      done(null, !req.headers.origin || originOK(req.headers.origin)),
+  });
+  io.use(async (s, next) => {
+    try {
+      const u = await identity(s.request.headers.cookie);
+      if (!u) return next(Error("Login required"));
+      s.data.uid = u.id;
+      s.data.session = token(s.request.headers.cookie);
+      next();
+    } catch {
+      next(Error("Cannot connect"));
+    }
+  });
+  app.locals.disconnectSession = (key) => io.in("session:" + key).disconnectSockets(true);
+  app.locals.disconnectUser = (uid) => io.in("u" + uid).disconnectSockets(true);
+  io.on("connection", async (s) => {
+    const { uid, session } = s.data;
+    s.join(["session:" + session, "u" + uid]);
+    try {
+      // Cover a logout during the handshake and expire idle connections on DB time.
+      const [row] = await sql(
+        "SELECT TIMESTAMPDIFF(SECOND,NOW(),expires) ttl FROM sessions WHERE token=? AND user_id=?",
+        [session, uid],
+      );
+      if (!s.connected) return;
+      if (!row || row.ttl <= 0) return s.disconnect(true);
+      const timer = setTimeout(() => s.disconnect(true), row.ttl * 1000);
+      s.once("disconnect", () => clearTimeout(timer));
+    } catch {
+      s.disconnect(true);
+    }
+  });
+  setSignal((uid) => io.to("u" + uid).emit("refresh"));
+}
 app.use(
   helmet({
     strictTransportSecurity: prod ? undefined : false,
@@ -75,7 +80,7 @@ api.use((r, res, next) => {
   next();
 });
 api.use(
-  rateLimit({
+  throttle("api", {
     windowMs: 60000,
     limit: 500,
     message: { error: "Please slow down." },
@@ -116,14 +121,14 @@ async function thread(r, key) {
 api.get("/chat/:id", async (r, res) => {
   const c = await thread(r, id(r.params.id));
   const messages = await sql(
-    "SELECT id,body,created,sender_id=? AS mine FROM messages WHERE conversation_id=? ORDER BY id",
+    "SELECT id,body,created,sender_id=? AS mine FROM messages WHERE conversation_id=? ORDER BY created,id",
     [r.uid, c.id],
   );
   res.json({ messages });
 });
 api.post(
   "/message",
-  rateLimit({
+  throttle("message", {
     windowMs: 60000,
     limit: 30,
     message: { error: "Message limit reached." },
@@ -202,7 +207,7 @@ api.post("/abuse", async (r, res) => {
   res.json({ ok: true });
 });
 api.use((r, res) => res.status(404).json({ error: "Unknown request." }));
-app.use(express.static("dist"));
+app.use(express.static("dist", { extensions: ["html"] }));
 app.use((e, r, res, next) => {
   if (!e.public) console.error(e.code || e.name);
   const msg = e.public
@@ -219,6 +224,7 @@ app.use((e, r, res, next) => {
     .json({ error: msg });
 });
 if (
+  !vercel &&
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {

@@ -7,13 +7,15 @@
     "build": "vite build",
     "start": "node backend/server.js",
     "setup": "node backend/setup.js",
-    "test": "node --test --test-concurrency=1 tests/admin.test.js tests/api.test.js tests/regression.test.js tests/proxy.test.js",
+    "test": "node --test --test-concurrency=1 tests/admin.test.js tests/api.test.js tests/regression.test.js tests/proxy.test.js tests/mail.test.js tests/vercel.test.js",
     "local": "node backend/local.js",
     "browser": "node tests/browser.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@vercel/functions": "^4.0.7",
+    "@vercel/schedules": "^0.1.0",
     "argon2": "^0.45.3",
     "cloudinary": "^2.12.0",
     "dotenv": "^18.0.10",
@@ -34,7 +36,7 @@
     "vite": "^7.3.8"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": "24.x"
   },
   "devDependencies": {
     "supertest": "^7.3.2"

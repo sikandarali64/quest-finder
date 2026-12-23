@@ -64,7 +64,7 @@ export function Messages(props) {
       api("chat/" + n)
         .then((a) => set(a.messages))
         .catch((e) => props.tell(e.message));
-  }, [n, chat?.last_id]);
+  }, [n, chat?.last_id, chat?.message_count]);
   if (page === "messages" || !chat)
     return (
       <section className="panel">

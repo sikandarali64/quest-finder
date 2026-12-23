@@ -243,7 +243,7 @@ function Actions() {
   );
 }
 import { io } from "socket.io-client";
-import { Field, api, back, row } from "./common";
+import { Field, api, back, row, prepareUpload } from "./common";
 import { Report, Detail, Office } from "./reports";
 import { Messages } from "./community";
 import { Admin } from "./admin";
@@ -593,6 +593,7 @@ function App() {
     }
   };
   const send = async (path, data, target) => {
+    if (session?.polling && data instanceof FormData) data = await prepareUpload(data);
     const out = await api(path, data);
     await reload();
     if (target) go(typeof target === "function" ? target(out) : target);
@@ -615,15 +616,33 @@ function App() {
   }, [page]);
   React.useEffect(() => {
     if (!user) return;
-    const socket = io();
-    const sync = () => reload().catch(() => {});
-    socket.on("refresh", sync);
-    const timer = setInterval(sync, 30000);
-    return () => {
-      socket.disconnect();
-      clearInterval(timer);
+    const socket = session.polling ? null : io();
+    let active = true, pending = false;
+    const sync = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const next = await api("feed");
+        if (active) feed(next);
+      } catch {
+        // A 401 already expires the session. Retry transient errors on the next poll.
+      } finally {
+        pending = false;
+      }
     };
-  }, [user?.id]);
+    socket?.on("refresh", sync);
+    socket?.on("connect", sync);
+    const timer = setInterval(sync, session.polling ? (name === "chat" ? 6000 : 20000) : 30000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    return () => {
+      active = false;
+      socket?.disconnect();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+    };
+  }, [user?.id, session?.polling, session?.polling && name === "chat"]);
   const props = {
     user,
     d: d ? { ...d, departments: session.departments } : null,
@@ -751,6 +770,10 @@ function App() {
           )}
           <footer>
             QUEST Finder · Campus Lost &amp; Found
+            <span className="policy-links">
+              <a href="/privacy">Privacy Policy</a>
+              <a href="/terms">Terms of Service</a>
+            </span>
             <span>Sikandar Ali · QUEST Nawabshah</span>
           </footer>
         </main>

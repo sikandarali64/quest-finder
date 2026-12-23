@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 assert(
@@ -28,6 +29,12 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   const p = await browser.newPage();
   const errors = [];
+  const polling = process.env.QUEST_SERVERLESS === "true";
+  let socketCount = 0, uploadCount = 0;
+  p.on("websocket", () => socketCount++);
+  p.on("request", (r) => {
+    if (r.url() === url + "/api/upload") uploadCount++;
+  });
   p.on("pageerror", (e) => errors.push(e.message));
   p.setDefaultTimeout(9000);
   const click = (label) =>
@@ -121,6 +128,17 @@ try {
     await p.setViewportSize({ width: 1400, height: 850 });
   }
   await inspect("home");
+  for (const [path, heading] of [["/privacy", "Privacy Policy"], ["/terms", "Terms of Service"]]) {
+    const link = p.locator('footer a[href="' + path + '"]');
+    assert.equal(await link.innerText(), heading);
+    await link.click();
+    await p.getByRole("heading", { name: heading, exact: true }).waitFor();
+    assert.equal(await p.locator("script").count(), 0);
+    await inspect(heading);
+    await p.getByText("Back to home", { exact: true }).click();
+    await p.locator(".hero").waitFor();
+  }
+  console.log("Public policy pages and responsive layouts passed");
   await click("Create account");
   await p.waitForSelector("[name=full_name]");
   await inspect("signup");
@@ -151,8 +169,19 @@ try {
   await field("event_time", "10:10");
   await field("description", "Small bag");
   await field("private_detail", "red stitch");
+  if (polling) {
+    const buffer = Buffer.alloc(5 * 1024 * 1024);
+    const png = await sharp({ create: { width: 3, height: 4, channels: 3, background: "blue" } }).png().toBuffer();
+    png.copy(buffer);
+    await p.locator("[name=listing]").setInputFiles({ name: "bag.png", mimeType: "image/png", buffer });
+  }
   await click("Save report");
-  await p.waitForSelector('h2:text("Travel Bag")');
+  await p.waitForSelector('h2:text("Travel Bag")', { timeout: 30000 });
+  if (polling) {
+    assert.equal(uploadCount, 2);
+    await p.waitForFunction(() => document.querySelector('img[src^="/api/image/"]')?.naturalWidth > 0);
+    console.log("Bounded browser upload and authorized image delivery passed");
+  }
   await p.reload();
   await p.waitForSelector('h2:text("Travel Bag")');
   await click("Dashboard");
@@ -290,9 +319,26 @@ try {
   await p.goto(chatUrl);
   await p.locator("[name=body]").waitFor();
   console.log("Archived chat stays readable and reopens with the report");
+  if (polling) {
+    const second = await browser.newContext();
+    try {
+      const submit = (path, data) => second.request.post(url + "/api/" + path, {
+        headers: { "X-Quest": "1" }, data,
+      });
+      assert.equal((await submit("auth/login", { email: member, password: memberPass })).status(), 200);
+      const chat = Number(new URL(chatUrl).hash.split("/")[1]);
+      const body = "Checking the collection time";
+      assert.equal((await submit("message", { chat, body })).status(), 200);
+      await p.locator(".thread .reply").filter({ hasText: body }).waitFor({ timeout: 20000 });
+      console.log("Chat received a second session's message through polling");
+    } finally {
+      await second.close();
+    }
+  }
   await click("Sign out");
   await p.waitForURL("**/#home");
   await p.waitForSelector(".hero");
+  if (polling) assert.equal(socketCount, 0);
   assert.deepEqual(errors, []);
   console.log("Browser PASS");
 } finally {

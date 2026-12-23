@@ -10,3 +10,8 @@ uploads/
 backups/
 *.dump
 *.bak
+.vercel/
+.quest-*/
+*.pem
+*.key
+client_secret*.json

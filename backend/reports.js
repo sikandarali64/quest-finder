@@ -1,8 +1,11 @@
 import { Router } from "express";
-import { sql, transaction, check, id, str, log, env } from "./db.js";
+import { sql, transaction, check, id, str, log, env, vercel, serverless } from "./db.js";
+import { waitUntil } from "@vercel/functions";
 import { mail } from "./auth.js";
 import { media, upload, saveMedia } from "./media.js";
+import { stageImage } from "./uploads.js";
 export const reports = Router();
+if (serverless) reports.post("/upload", ...stageImage);
 export let signal = () => {};
 export function setSignal(f) {
   signal = f;
@@ -21,8 +24,8 @@ export async function notify(uid, body, target) {
 async function deliver(uid, body, target) {
   signal(uid);
   const [u] = await sql("SELECT email FROM users WHERE id=? AND active", [uid]);
-  if (u)
-    mail(
+  if (u) {
+    const sending = mail(
       u.email,
       "QUEST Finder · Update",
       body +
@@ -31,6 +34,8 @@ async function deliver(uid, body, target) {
         "/#" +
         target,
     ).catch(() => console.error("Alert delivery failed"));
+    if (vercel) waitUntil(sending);
+  }
 }
 export const quiet = (promise) =>
   promise.catch((e) =>
@@ -121,9 +126,11 @@ reports.get("/feed", async (r, res) => {
     ),
     sql(
       `SELECT v.id,v.report_id,a.title,(a.hidden OR a.status<>'Active') AS read_only,
-         IF(v.visitor_id=?,a.user_id,v.visitor_id) peer,MAX(m.id) last_id
+         IF(v.visitor_id=?,a.user_id,v.visitor_id) peer,MAX(m.id) last_id,COUNT(*) message_count
        FROM conversations v JOIN reports a ON a.id=v.report_id JOIN messages m ON m.conversation_id=v.id
-       WHERE v.visitor_id=? OR a.user_id=? GROUP BY v.id,a.id ORDER BY last_id DESC`,
+       WHERE v.visitor_id=? OR a.user_id=?
+       GROUP BY v.id,v.report_id,a.title,a.hidden,a.status,v.visitor_id,a.user_id
+       ORDER BY MAX(m.created) DESC,last_id DESC`,
       [uid, uid, uid],
     ),
     sql("SELECT blocked_id FROM blocks WHERE user_id=?", [uid]),
@@ -222,7 +229,7 @@ reports.post("/report", upload, async (r, res) => {
         );
       }
       if (found && !keepOffice) {
-        const [active] = await q("SELECT id FROM offices WHERE active AND id=? FOR SHARE", [office]);
+        const [active] = await q("SELECT id FROM offices WHERE active AND id=? FOR UPDATE", [office]);
         check(active, "Select an active office.");
       }
       if (key)
@@ -332,7 +339,7 @@ reports.post("/report/:id/claim", upload, async (r, res) => {
     check(result.affectedRows, "Create a claim first.");
   }
   if (state !== "Withdrawn")
-    quiet(
+    await quiet(
       notify(
         a.user_id,
         "Claim update for found report #" + key + " · " + state + ".",

@@ -10,7 +10,7 @@ import sharp from "sharp";
 assert(
   options.database.endsWith("_test") &&
     !["production"].includes(env.NODE_ENV) &&
-    env.MAIL_MODE !== "smtp" &&
+    env.MAIL_MODE === "console" &&
     env.MEDIA_MODE !== "cloudinary",
   "Use an isolated *_test DB and local mail/media.",
 );

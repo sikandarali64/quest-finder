@@ -3,7 +3,8 @@ import sharp from "sharp";
 import { v2 as cloud } from "cloudinary";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, unlink } from "node:fs/promises";
-import { env, prod, check, sql, id } from "./db.js";
+import { env, prod, check, sql, id, serverless } from "./db.js";
+import { takeImages } from "./uploads.js";
 const remote = env.MEDIA_MODE === "cloudinary";
 if (prod && !remote) throw Error("Set MEDIA_MODE=cloudinary for production");
 if (remote) {
@@ -20,12 +21,19 @@ if (remote) {
     secure: true,
   });
 }
-export const upload = multer({
-  limits: { files: 4, fileSize: 5 * 1024 * 1024, fields: 20, fieldSize: 5000 },
+const multipart = multer({
+  limits: { files: 4, fileSize: 5 * 1024 * 1024 + 1, fields: 20, fieldSize: 5000 },
 }).fields([
   { name: "listing", maxCount: 3 },
   { name: "proof", maxCount: 1 },
 ]);
+export const upload = [multipart, async (req, res, next) => {
+  if (req.body?.uploads !== undefined) {
+    check(serverless && !Object.keys(req.files || {}).length, "Invalid upload.");
+    req.files = await takeImages(req.uid, req.body.uploads);
+  }
+  next();
+}];
 export async function saveMedia(files, fn) {
   const saved = [];
   try {
@@ -53,7 +61,7 @@ export async function saveMedia(files, fn) {
         await new Promise((resolve, reject) =>
           cloud.uploader
             .upload_stream(
-              { public_id: key, type: "authenticated", resource_type: "image" },
+              { public_id: key, type: "authenticated", resource_type: "image", overwrite: false },
               (err) => (err ? reject(err) : resolve()),
             )
             .end(bytes),
@@ -95,7 +103,7 @@ export async function media(r, res) {
     secure: true,
     format: "webp",
   });
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
   check(response.ok, "Image unavailable.", 502);
   res.type("image/webp").send(Buffer.from(await response.arrayBuffer()));
 }

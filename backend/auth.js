@@ -1,30 +1,13 @@
 import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import { throttle } from "./limits.js";
 import argon from "argon2";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import nodemailer from "nodemailer";
-import { sql, env, prod, check, str, departmentId, transaction } from "./db.js";
-const mailer =
-  env.MAIL_MODE === "smtp"
-    ? nodemailer.createTransport({
-        host: env.SMTP_HOST,
-        port: +env.SMTP_PORT || 587,
-        secure: +env.SMTP_PORT === 465,
-        requireTLS: true,
-        auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
-      })
-    : null;
-if (
-  prod &&
-  (!mailer ||
-    !env.SMTP_HOST ||
-    !env.SMTP_PASS ||
-    !env.SMTP_USER ||
-    !env.MAIL_FROM ||
-    !env.APP_URL?.startsWith("https://") ||
-    !env.DB_PASSWORD)
-)
-  throw Error("Configure production SMTP, HTTPS and database settings.");
+import { createMailer } from "./mail.js";
+import { sql, env, prod, serverless, check, str, departmentId, transaction } from "./db.js";
+const mailer = createMailer(env);
+if (prod && (!mailer || !env.APP_URL?.startsWith("https://") ||
+    URL.parse(env.APP_URL)?.origin !== env.APP_URL || !env.DB_PASSWORD))
+  throw Error("Configure production email, HTTPS origin and database settings.");
 export async function mail(to, subject, text) {
   if (mailer)
     return mailer.sendMail({ from: env.MAIL_FROM, to, subject, text });
@@ -80,6 +63,7 @@ auth.get("/session", async (r, res) =>
   res.json({
     user: (await identity(r.headers.cookie)) || null,
     local: !mailer,
+    polling: serverless,
     departments: await sql("SELECT * FROM departments ORDER BY name"),
   }),
 );
@@ -91,7 +75,7 @@ auth.post("/logout", async (r, res) => {
 });
 auth.use(
   "/auth",
-  rateLimit({
+  throttle("auth", {
     limit: 24,
     windowMs: 900000,
     message: { error: "Too many attempts. Try again in 15 minutes." },
@@ -99,7 +83,7 @@ auth.use(
 );
 auth.post(
   "/auth/code",
-  rateLimit({
+  throttle("code", {
     limit: 6,
     windowMs: 600000,
     message: { error: "Please wait before requesting another code." },

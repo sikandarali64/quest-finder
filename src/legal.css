@@ -1,0 +1,33 @@
+@import "@fontsource-variable/dm-sans/index.css";
+@import "./style.css";
+
+.legal {
+  max-width: 760px;
+  padding-bottom: 2rem;
+}
+.legal .panel {
+  max-width: none;
+  margin: 0;
+  padding: clamp(20px, 5vw, 48px);
+  gap: 12px;
+}
+.legal h1 {
+  color: var(--green);
+  font-size: clamp(28px, 6vw, 44px);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+.legal h2 {
+  margin: 14px 0 0;
+  font-size: 19px;
+  font-weight: 750;
+}
+.legal .panel p, .legal .panel a:not(.btn) {
+  font-size: 16px;
+  line-height: 1.65;
+}
+.legal a:not(.logo) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

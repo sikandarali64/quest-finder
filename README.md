@@ -1,7 +1,7 @@
 # QUEST Finder
 Sikandar Ali · Computer Systems Engineering · QUEST Nawabshah
 
-React + Vite frontend, Express server, Socket.IO, MySQL 8, Sharp, optional Cloudinary and SMTP. One project, one package installation. The built frontend in dist is served by Express. Opening the HTML directly or using Live Server will not connect to the API.
+React + Vite frontend, Express server, Socket.IO, MySQL 8, Sharp, optional Cloudinary and email delivery through SMTP or the Gmail API. One project, one package installation. The built frontend in dist is served by Express. Opening the HTML directly or using Live Server will not connect to the API.
 
 ## Windows quick start (local demo)
 1. Install Node.js 24 and MySQL Server 8.0. Run the MySQL service. In PowerShell you can check with Get-Service MySQL80 (the service name may differ).
@@ -29,7 +29,15 @@ For a new installation the local wizard asks for an administrator email and MySQ
 
 Reconnection sets RUN_MAINTENANCE=false to pause automatic expiry cleanup, reminders and archiving. Set it to true and restart when you want these jobs to resume. Expired sessions and verification codes remain invalid while cleanup is paused.
 
-Local mail stays in the server terminal. To enable Gmail later, run `npm.cmd run local -- --gmail`, enter your sender address and a Gmail App Password at the hidden prompt, then restart. Keep .env private. Never paste a password or verification code into chat.
+## Email delivery
+
+Set `MAIL_MODE` in the server's private `.env` and restart the server. The selected mode handles signup codes, password resets and alerts.
+
+- `console` is for local development only. Read the code in the server terminal.
+- `smtp` uses `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS`. For Gmail over SMTP, `npm.cmd run local -- --gmail` saves the sender address and Gmail App Password and selects SMTP.
+- `gmail_api` uses OAuth. Enable the Gmail API in your Google Cloud project and [authorize the sender for offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) with the [send-only scope](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send#authorization-scopes) `https://www.googleapis.com/auth/gmail.send`. Set `MAIL_FROM` to the sender's email address and fill in `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN` for the same OAuth client.
+
+The server keeps Gmail access tokens in memory and refreshes them automatically when sending. If the refresh token is revoked, authorize the sender again and replace it in `.env`. Gmail failures never fall back to SMTP or the console. Keep credentials and verification codes private.
 
 ## Showcase
 - First account posts a Lost wallet, black, at CC Lawn today. Add a private mark.
@@ -61,9 +69,11 @@ After signing in, administrators can open **Admin** from the navigation menu or 
 - For frontend changes run npm.cmd run build and restart. During development npm.cmd run dev in a second terminal serves Vite on localhost:5173 with a proxy to the running backend on 3000.
 
 ## Production configuration
-Never publish development mode, .env, test data or private/. Configure NODE_ENV=production, a dedicated database, APP_URL with HTTPS, a real ADMIN_EMAIL before signup, MAIL_MODE=smtp, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM. Set MEDIA_MODE=cloudinary, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET. Development images are kept in private/ and do not sync automatically to cloud storage. Images use authenticated delivery via the API. Do not upload real identity documents or sensitive information. Automatic detection of personal information in photos is not provided.
+For the Vercel Hobby demonstration, follow the [Vercel deployment checklist](documentation/Vercel.md). It covers the two new helper tables, public branding URLs, serverless polling, upload limits and testing. Keep the database schema and credentials outside the static build. The standalone Node server instructions below apply to a persistent host.
+
+Never publish development mode, .env, test data or private/. Configure NODE_ENV=production, a dedicated database, APP_URL with HTTPS and a real ADMIN_EMAIL before signup. Configure [email delivery](#email-delivery) with `MAIL_MODE=smtp` or `MAIL_MODE=gmail_api`. Set MEDIA_MODE=cloudinary, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET. Development images are kept in private/ and do not sync automatically to cloud storage. Images use authenticated delivery via the API. Do not upload real identity documents or sensitive information. Automatic detection of personal information in photos is not provided.
 Build with npm ci and npm run build, start with npm start. For a future Railway deployment use a Node service and a private MySQL service, provision the schema separately, and configure secrets outside Git. GitHub Pages alone cannot run this server. Run one application instance for this pilot. The reminder and archive checks run at startup and hourly. Set REMINDER_DAYS and ARCHIVE_DAYS (defaults 7 and 30, zero disables). Archiving never means recovered.
-Before campus use, verify SMTP delivery, Cloudinary permissions, official addresses, data retention, consent, backups and university approval. Role and roll number are self-reported. Matching scores are suggestions. SMTP alert delivery is best effort. Rate limits are in memory, so review proxy settings and scaling before public launch. The feed is intended for a small pilot. Private details are permission-controlled, not end-to-end encrypted.
+Before campus use, verify email delivery, Cloudinary permissions, official addresses, data retention, consent, backups and university approval. Role and roll number are self-reported. Matching scores are suggestions. Email alert delivery is best effort. Rate limits are in memory, so review proxy settings and scaling before public launch. The feed is intended for a small pilot. Private details are permission-controlled, not end-to-end encrypted.
 
 ### Production proxies and rate limits
 
@@ -75,6 +85,8 @@ Proxy trust is off by default. In production, set `TRUSTED_PROXY_CIDRS` to a com
 Confirm the proxy ranges with the host before enabling trust. Verify in staging that two different client networks get independent rate limits. Keep one app instance for in-memory limits and Socket.IO session revocation. Set `RUN_MAINTENANCE=false` to keep scheduled jobs paused. Store each environment variable once and keep credentials outside version control.
 
 ## Tests
+Run `node --test tests/mail.test.js` to check the mail transports with simulated Google requests and no database or live credentials.
+
 Use a separate disposable MySQL database ending in _test, never the main database. Use a test copy of the project with MAIL_MODE=console, MEDIA_MODE=local, an empty test database and an installation account in its .env. Tests insert fictional records and run archive checks.
 ~~~powershell
 npm.cmd run setup
@@ -88,6 +100,6 @@ Set CHROME_PATH to your actual Chrome or Edge executable. The browser suite star
 See documentation/Database.md for the ER diagram, data dictionary, business rules and matching score. database/queries.sql contains DBMS examples.
 
 ## Updating an existing installation
-Back up the installation, keep the existing .env and private directory, and update the frontend, backend and package files together. Run `npm.cmd run build` before restarting the server. These fixes require no schema changes or setup rerun.
+Back up the installation, keep the existing .env and private directory, and update the frontend, backend and package files together. Run `npm.cmd run build` before restarting the server. The standalone server needs no schema change. Serverless mode additionally needs [database/vercel.sql](database/vercel.sql). Never run setup against an existing installation.
 
 The maintenance test injects TEST_INSERT_FAILURE once on purpose. It checks rollback, continuation, retry and duplicate prevention using default reminder/archive settings. The media test covers returned and archived listings, withdrawn claims, hidden reports, unrelated accounts and private proof. The browser test creates both kinds of reports and reloads each detail page.
